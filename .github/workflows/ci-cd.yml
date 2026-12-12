@@ -66,3 +66,25 @@ jobs:
           tags: |
             ${{ env.IMAGE }}:latest
             ${{ env.IMAGE }}:${{ github.sha }}
+  deploy:
+      needs: docker-publish
+      if: github.event_name == 'push'
+      runs-on: ubuntu-latest
+
+      steps:
+        - name: Preparar llave SSH
+          env:
+            SSH_KEY: ${{ secrets.SSH_KEY }}
+          run: |
+            echo "$SSH_KEY" > key.pem
+            chmod 600 key.pem
+
+        - name: Actualizar servicio en Swarm
+          env:
+            HOST: ubuntu@${{ secrets.SSH_HOST }}
+            TOKEN: ${{ secrets.GITHUB_TOKEN }}
+            QUEUE_URL: ${{ secrets.SQS_QUEUE_URL }}
+          run: |
+            SSH="ssh -i key.pem -o StrictHostKeyChecking=accept-new $HOST"
+            echo "$TOKEN" | $SSH "docker login ghcr.io -u ${{ github.actor }} --password-stdin"
+            $SSH "docker service update --with-registry-auth --env-add SQS_QUEUE_URL='$QUEUE_URL' --image ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/recetaya-api:${{ github.sha }} recetaya_app"
